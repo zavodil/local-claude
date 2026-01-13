@@ -15,8 +15,30 @@ A lightweight, TypeScript-based OpenAI-compatible API server that proxies reques
 ## Prerequisites
 
 - [Bun](https://bun.sh) runtime
-- Claude Code CLI authenticated (`claude` command should work)
 - Active Claude Max subscription
+- **Claude Code CLI installed and authenticated locally**
+
+### Claude Code Authentication (Required)
+
+This server uses the Claude Agent SDK which requires you to be logged into Claude Code locally. The SDK uses your local OAuth session — **no Anthropic API key is needed**.
+
+1. Install Claude Code CLI:
+   ```bash
+   npm install -g @anthropic-ai/claude-code
+   ```
+
+2. Login to your Claude account:
+   ```bash
+   claude
+   ```
+   This opens a browser for OAuth authentication. After login, your session is stored locally in `~/.claude/`.
+
+3. Verify it works:
+   ```bash
+   claude -p "Say hello"
+   ```
+
+Once authenticated, the server will use your Claude Max subscription automatically.
 
 ## Installation
 
@@ -52,18 +74,33 @@ cp .env.example .env
 |----------|---------|-------------|
 | `PORT` | `8317` | Server port |
 | `VERBOSE` | `false` | Enable detailed request/response logging |
-| `API_KEY` | - | Optional Bearer token for authentication |
+| `API_KEY` | - | Optional local Bearer token to protect endpoints |
 
-### Authentication
+### Endpoint Protection (Optional)
 
-If `API_KEY` is set in `.env`, all `/v1/*` endpoints require authentication:
+> **Important:** `API_KEY` is **NOT** an Anthropic API key. It's a local password you set to protect your server endpoints from unauthorized access.
+
+If you expose this server on a network, you can set `API_KEY` in `.env` to require authentication:
+
+```env
+# .env
+API_KEY=my-secret-password-123
+```
+
+Then all `/v1/*` endpoints require the Bearer token:
 
 ```bash
-curl -H "Authorization: Bearer your-api-key" \
+curl -H "Authorization: Bearer my-secret-password-123" \
   http://localhost:8317/v1/models
 ```
 
-The `/health` endpoint is always accessible without authentication.
+| API_KEY set? | Behavior |
+|--------------|----------|
+| No | All requests allowed (default) |
+| Yes | `/v1/*` requires `Authorization: Bearer <your-key>` |
+| Yes | `/health` always accessible (no auth) |
+
+This is useful when running the server on a shared machine or exposing it beyond localhost.
 
 ## Usage
 
@@ -101,9 +138,9 @@ OpenAI-compatible chat completions endpoint.
 
 **Request:**
 ```bash
+# Without endpoint protection (API_KEY not set):
 curl -X POST http://localhost:8317/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer your-api-key" \
   -d '{
     "model": "claude-sonnet-4-5-20250929",
     "messages": [
@@ -111,6 +148,12 @@ curl -X POST http://localhost:8317/v1/chat/completions \
       {"role": "user", "content": "Hello!"}
     ]
   }'
+
+# With endpoint protection (API_KEY=mysecret in .env):
+curl -X POST http://localhost:8317/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer mysecret" \
+  -d '{"model": "claude-sonnet-4-5-20250929", "messages": [...]}'
 ```
 
 **Response:**
