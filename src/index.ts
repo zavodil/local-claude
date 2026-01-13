@@ -2,6 +2,7 @@ import { handleChatCompletion } from "./routes/chat.ts";
 
 const PORT = Number(process.env.PORT) || 8317;
 const VERBOSE = process.env.VERBOSE === "1" || process.env.VERBOSE === "true";
+const API_KEY = process.env.API_KEY || null;
 
 function log(message: string, data?: unknown) {
   const timestamp = new Date().toISOString();
@@ -9,6 +10,29 @@ function log(message: string, data?: unknown) {
   if (VERBOSE && data !== undefined) {
     console.log(JSON.stringify(data, null, 2));
   }
+}
+
+function checkAuth(request: Request): boolean {
+  if (!API_KEY) return true; // No key configured = allow all
+
+  const authHeader = request.headers.get("Authorization");
+  if (!authHeader) return false;
+
+  const token = authHeader.replace(/^Bearer\s+/i, "");
+  return token === API_KEY;
+}
+
+function unauthorizedResponse(corsHeaders: Record<string, string>): Response {
+  return Response.json(
+    {
+      error: {
+        message: "Invalid API key. Provide a valid key in Authorization header.",
+        type: "authentication_error",
+        code: "invalid_api_key",
+      },
+    },
+    { status: 401, headers: corsHeaders }
+  );
 }
 
 const server = Bun.serve({
@@ -29,6 +53,12 @@ const server = Bun.serve({
     // Handle preflight
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    // Auth check for /v1/* endpoints
+    if (path.startsWith("/v1/") && !checkAuth(request)) {
+      log(`--> ${method} ${path} (401 Unauthorized)`);
+      return unauthorizedResponse(corsHeaders);
     }
 
     // Route: POST /v1/chat/completions
@@ -122,6 +152,7 @@ const server = Bun.serve({
 });
 
 const verboseStatus = VERBOSE ? "ON" : "OFF";
+const authStatus = API_KEY ? "ON (API_KEY set)" : "OFF";
 console.log(`
 ╔════════════════════════════════════════════════════════════╗
 ║  Local Claude API Server                                   ║
@@ -133,6 +164,7 @@ console.log(`
 ║    GET  /health              - Health check                ║
 ╠════════════════════════════════════════════════════════════╣
 ║  Verbose logging: ${verboseStatus.padEnd(38)}║
+║  Auth required:   ${authStatus.padEnd(38)}║
 ╚════════════════════════════════════════════════════════════╝
 `);
 
